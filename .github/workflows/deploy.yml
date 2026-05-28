@@ -1,0 +1,46 @@
+name: Deploy
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: w7s-io/w7s-cloud@v1
+        with:
+          token: ${{ github.token }}
+
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          url="https://w7s-io.w7s.cloud/example-native-backend/api/health"
+
+          for attempt in {1..12}; do
+            if body="$(curl -fsS "$url")"; then
+              echo "$body"
+              BODY="$body" node - <<'NODE'
+          const body = JSON.parse(process.env.BODY);
+          if (body.service !== "example-native-backend") {
+            throw new Error(`Unexpected service: ${body.service}`);
+          }
+          NODE
+              exit 0
+            fi
+            sleep 5
+          done
+
+          curl -fsS "$url"
+
